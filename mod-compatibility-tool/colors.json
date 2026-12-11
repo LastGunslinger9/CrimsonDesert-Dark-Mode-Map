@@ -1,5 +1,5 @@
 [
-  {"mod": "#030405", "vanilla": "background-color: #dae1e3;"},
+  {"mod": "#030405", "vanilla": "background-color: #adacaa;"},
   {"mod": "#c3cfe6", "vanilla": "background-color: #352a27bf;"},
   {"mod": "#e27b74", "vanilla": "background-color: #d14d45;"},
   {"mod": "#021424", "preset": "preset-worldmap", "vanilla": "_originalColorTint: color, #10314bff;"},

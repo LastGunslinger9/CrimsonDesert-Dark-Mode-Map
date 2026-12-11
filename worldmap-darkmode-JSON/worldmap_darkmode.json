@@ -1,7 +1,7 @@
 {
   "modinfo": {
     "title": "Dark Mode Map",
-    "version": "2.05.01",
+    "version": "2.07.01",
     "author": "TheLastGunslinger9",
     "description": "Replaces the world map color palette with a dark theme.",
     "nexus_url": "https://www.nexusmods.com/crimsondesert/mods/411"
@@ -30,235 +30,241 @@
           "patched": "303330343035"
         },
         {
-          "offset": 6085,
-          "label": "background-color: #dae1e3 -> #030405",
-          "original": "646165316533",
+          "offset": 6047,
+          "label": "background-color: #adacaa -> #030405",
+          "original": "616461636161",
           "patched": "303330343035"
         },
         {
-          "offset": 10928,
+          "offset": 6169,
+          "label": "background-color: #adacaa -> #030405",
+          "original": "616461636161",
+          "patched": "303330343035"
+        },
+        {
+          "offset": 8803,
           "label": "background-color: #352a27bf -> #c3cfe6",
           "original": "333532613237",
           "patched": "633363666536"
         },
         {
-          "offset": 10991,
+          "offset": 8866,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 11090,
+          "offset": 8965,
           "label": "background-color: #352a27bf -> #c3cfe6",
           "original": "333532613237",
           "patched": "633363666536"
         },
         {
-          "offset": 11153,
+          "offset": 9028,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 31004,
+          "offset": 27642,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 52538,
+          "offset": 44680,
           "label": "_originalColorTint: #10314bff -> #021424 [preset-worldmap]",
           "original": "313033313462",
           "patched": "303231343234"
         },
         {
-          "offset": 52810,
+          "offset": 44952,
           "label": "_mapLandOutlineColor: #53553cff -> #55513C [preset-worldmap]",
           "original": "33",
           "patched": "35"
         },
         {
-          "offset": 52812,
+          "offset": 44954,
           "label": "_mapLandOutlineColor: #53553cff -> #55513C [preset-worldmap]",
           "original": "35",
           "patched": "31"
         },
         {
-          "offset": 52894,
+          "offset": 45036,
           "label": "_mapSeaOutlineColor: #6f7778ff -> #5a6d80 [preset-worldmap]",
           "original": "366637373738",
           "patched": "356136643830"
         },
         {
-          "offset": 53333,
+          "offset": 45475,
           "label": "_originalColorTint: #10314bff -> #01060C [preset-worldmap-overfog]",
           "original": "313033313462",
           "patched": "303130363043"
         },
         {
-          "offset": 54195,
+          "offset": 46337,
           "label": "_originalColorTint: #c3cfe6ff -> #030405 [preset-worldmap-2]",
           "original": "63",
           "patched": "30"
         },
         {
-          "offset": 54197,
+          "offset": 46339,
           "label": "_originalColorTint: #c3cfe6ff -> #030405 [preset-worldmap-2]",
           "original": "63666536",
           "patched": "30343035"
         },
         {
-          "offset": 54319,
+          "offset": 46461,
           "label": "_mapLandOutlineColor: #7c7f5bff -> #554D3C [preset-worldmap-2]",
           "original": "376337663562",
           "patched": "353534443343"
         },
         {
-          "offset": 54797,
+          "offset": 46939,
           "label": "_originalColorTint: #afbcd3ff -> #060708 [preset-worldmap-sea]",
           "original": "616662636433",
           "patched": "303630373038"
         },
         {
-          "offset": 55335,
+          "offset": 47477,
           "label": "_originalColorTint: #7b8391ff -> #010102 [preset-worldmap-fog]",
           "original": "376238333931",
           "patched": "303130313032"
         },
         {
-          "offset": 56095,
+          "offset": 48237,
           "label": "_originalColorTint: #535758ff -> #010102 [preset-worldmap-abyss-fog]",
           "original": "353335373538",
           "patched": "303130313032"
         },
         {
-          "offset": 56344,
+          "offset": 48486,
           "label": "_originalColorTint: #717779ff -> #060608 [preset-worldmap-abyss-border-fog]",
           "original": "373137373739",
           "patched": "303630363038"
         },
         {
-          "offset": 56620,
+          "offset": 48762,
           "label": "_originalColorTint: #290303ff -> #802020 [preset-worldmap-wanted-region]",
           "original": "323930333033",
           "patched": "383032303230"
         },
         {
-          "offset": 57352,
+          "offset": 49494,
           "label": "_originalColorTint: #802020ff -> #290303 [preset-worldmap-restricted-area-town]",
           "original": "383032303230",
           "patched": "323930333033"
         },
         {
-          "offset": 59434,
+          "offset": 51576,
           "label": "_originalColorTint: #7b8391ff -> #010101 [preset-worldmap-none-play-region]",
           "original": "3762383339",
           "patched": "3031303130"
         },
         {
-          "offset": 60916,
+          "offset": 53058,
           "label": "_originalColorTint: #98391cff -> #4c1c0e [preset-worldmap-lost-area-fog]",
           "original": "393833393163",
           "patched": "346331633065"
         },
         {
-          "offset": 61434,
+          "offset": 53576,
           "label": "_originalColorTint: #8fd6ff -> #3F6073 [preset-worldmap-region-religion-area]",
           "original": "38",
           "patched": "33"
         },
         {
-          "offset": 61436,
+          "offset": 53578,
           "label": "_originalColorTint: #8fd6ff -> #3F6073 [preset-worldmap-region-religion-area]",
           "original": "64366666",
           "patched": "36303733"
         },
         {
-          "offset": 62238,
+          "offset": 54380,
           "label": "_originalColorTint: #5c6475ff -> #766d56 [preset-worldmap-road]",
           "original": "3563",
           "patched": "3736"
         },
         {
-          "offset": 62241,
+          "offset": 54383,
           "label": "_originalColorTint: #5c6475ff -> #766d56 [preset-worldmap-road]",
           "original": "343735",
           "patched": "643536"
         },
         {
-          "offset": 62409,
+          "offset": 54551,
           "label": "_mapLandOutlineColor: #a2987fff -> #685f4b [preset-worldmap-road]",
           "original": "613239383766",
           "patched": "363835663462"
         },
         {
-          "offset": 62885,
+          "offset": 55027,
           "label": "_originalColorTint: #7f725eff -> #6b604f [preset-worldmap-road-wagon]",
           "original": "376637323565",
           "patched": "366236303466"
         },
         {
-          "offset": 63010,
+          "offset": 55152,
           "label": "_mapLandOutlineColor: #a17f22ff -> #675116 [preset-worldmap-road-wagon]",
           "original": "613137663232",
           "patched": "363735313136"
         },
         {
-          "offset": 63211,
+          "offset": 55353,
           "label": "_originalColorTint: #707e6fff -> #131C13 [preset-worldmap-mountain]",
           "original": "373037653666",
           "patched": "313331433133"
         },
         {
-          "offset": 63335,
+          "offset": 55477,
           "label": "_mapLandOutlineColor: #7f8d79ff -> #394534 [preset-worldmap-mountain]",
           "original": "376638643739",
           "patched": "333934353334"
         },
         {
-          "offset": 64632,
+          "offset": 56772,
           "label": "_originalColorTint: #7d9cd2 -> #030405 [preset-worldmap-abyss-background-hex]",
           "original": "376439636432",
           "patched": "303330343035"
         },
         {
-          "offset": 83879,
+          "offset": 74172,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 96939,
+          "offset": 84455,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 97354,
+          "offset": 84870,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 97446,
+          "offset": 84962,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 97536,
+          "offset": 85052,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 117000,
+          "offset": 103952,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
         },
         {
-          "offset": 156842,
+          "offset": 140480,
           "label": "background-color: #d14d45 -> #e27b74",
           "original": "643134643435",
           "patched": "653237623734"
