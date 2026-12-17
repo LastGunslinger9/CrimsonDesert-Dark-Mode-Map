@@ -23,6 +23,8 @@ All map colors are defined in **colors.json**. Each tool reads the copy sitting 
 
 Share your **colors.json** with others to share your preset.
 
+Most entries patch `worldmapview.css`. Map mountains are styled from `gamecommon.css` instead, so their entries carry `"file": "gamecommon.css"`. All three tools apply them; the compatibility tool only when the target mod contains `gamecommon.css`.
+
 > **Don't hand-edit the values inside `worldmap_darkmode.json`.** They're hex-encoded ASCII at fixed byte offsets, several colors repeat at multiple offsets, and some entries cover only part of a color — regenerate from **colors.json** instead.
 
 ---

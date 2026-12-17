@@ -116,8 +116,8 @@ def _read_name_table(data: bytes, off: int):
     return table, end
 
 
-def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int):
-    """Parse a PAMT blob; return (paz_path, offset, comp_size, orig_size) or None."""
+def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int, filename: str = CSS_FILENAME):
+    """Parse a PAMT blob; return (paz_path, offset, comp_size, orig_size) for `filename`, or None."""
     if len(data) < 8:
         return None
     off = 0
@@ -155,7 +155,7 @@ def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int):
     exts = [e.decode('utf-8', errors='replace').lower()
             for e in data[off:off + ext_size].split(b'\x00')]
 
-    target_stem, target_ext = os.path.splitext(CSS_FILENAME.lower())
+    target_stem, target_ext = os.path.splitext(filename.lower())
     for i in range(file_count):
         node_ref, paz_offset, comp_size, orig_size, flags = \
             struct.unpack_from('<IIIII', data, entries_off + i * 20)
@@ -172,9 +172,9 @@ def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int):
     return None
 
 
-def find_css_in_game(game_dir: Path):
+def find_css_in_game(game_dir: Path, filename: str = CSS_FILENAME):
     """
-    Scan all *.pamt files under game_dir.
+    Scan all *.pamt files under game_dir for `filename`.
     Returns (paz_path, offset, comp_size, orig_size, source_group).
     source_group is the subfolder name (e.g. '0012').
     """
@@ -192,7 +192,7 @@ def find_css_in_game(game_dir: Path):
         except ValueError:
             stem_num = 0
         try:
-            result = _parse_pamt_for_css(data, str(pamt_path.parent), stem_num)
+            result = _parse_pamt_for_css(data, str(pamt_path.parent), stem_num, filename)
         except (struct.error, IndexError):
             continue  # PAMT with an unexpected layout; keep scanning
         if result is not None:
@@ -200,16 +200,16 @@ def find_css_in_game(game_dir: Path):
             source_group = pamt_path.parent.name
             return paz_path, offset, comp_size, orig_size, source_group
 
-    raise FileNotFoundError(f'{CSS_FILENAME} not found in any PAMT under {game_dir}')
+    raise FileNotFoundError(f'{filename} not found in any PAMT under {game_dir}')
 
 
-def extract_css(paz_path: Path, offset: int, comp_size: int, orig_size: int) -> bytes:
+def extract_css(paz_path: Path, offset: int, comp_size: int, orig_size: int, filename: str = CSS_FILENAME) -> bytes:
     """Read, ChaCha20-decrypt, and LZ4-decompress the CSS entry from a PAZ file."""
     import lz4.block
     with open(paz_path, 'rb') as f:
         f.seek(offset)
         raw = f.read(comp_size)
-    decrypted = _chacha20_crypt(raw, CSS_FILENAME)
+    decrypted = _chacha20_crypt(raw, filename)
     return lz4.block.decompress(decrypted, uncompressed_size=orig_size)
 
 
@@ -417,23 +417,29 @@ def main():
     colors = json.loads(colors_path.read_text(encoding='utf-8'))
     print(f'  Loaded {len(colors)} color entries')
 
-    # --- Extract vanilla CSS from game ---
+    # --- Group colour entries by the stylesheet they patch ---
+    # Entries default to worldmapview.css; "file": "gamecommon.css" targets that sheet instead
+    # (map mountains use preset-worldmap-mountain-worldmap-icon, which is defined there).
+    by_file: dict = {}
+    for entry in colors:
+        by_file.setdefault(entry.get('file', CSS_FILENAME), []).append(entry)
+
     print(f'  Scanning PAMTs...')
-    paz_path, offset, comp_size, orig_size, source_group = find_css_in_game(game_dir)
-    print(f'  Found {CSS_FILENAME} in {paz_path.name} (group {source_group})'
-          f'  [{comp_size:,} -> {orig_size:,} bytes]')
-
-    css_bytes = extract_css(paz_path, offset, comp_size, orig_size)
-    print(f'  Extracted CSS: {len(css_bytes):,} bytes')
-
-    if args.dump_css:
-        Path(args.dump_css).write_bytes(css_bytes)
-        print(f'  Saved vanilla CSS → {args.dump_css}')
-
-    # --- Calculate offsets & build patches ---
-    print(f'  Calculating offsets...')
-    patches = build_patches(css_bytes, colors)
-    print(f'  Generated {len(patches)} patch entries')
+    file_patches = []
+    for filename, entries_for_file in by_file.items():
+        paz_path, offset, comp_size, orig_size, source_group = find_css_in_game(game_dir, filename)
+        print(f'  Found {filename} in {paz_path.name} (group {source_group})'
+              f'  [{comp_size:,} -> {orig_size:,} bytes]')
+        css_bytes = extract_css(paz_path, offset, comp_size, orig_size, filename)
+        print(f'  Extracted CSS: {len(css_bytes):,} bytes')
+        if args.dump_css and filename == CSS_FILENAME:
+            Path(args.dump_css).write_bytes(css_bytes)
+            print(f'  Saved vanilla CSS → {args.dump_css}')
+        print(f'  Calculating offsets...')
+        patches = build_patches(css_bytes, entries_for_file)
+        print(f'  Generated {len(patches)} patch entries')
+        if patches:
+            file_patches.append({'game_file': f'ui/{filename}', 'source_group': source_group, 'changes': patches})
 
     # --- Load existing modinfo (preserve version/author/etc.) ---
     modinfo = {
@@ -452,13 +458,7 @@ def main():
 
     output = {
         'modinfo': modinfo,
-        'patches': [
-            {
-                'game_file':    f'ui/{CSS_FILENAME}',
-                'source_group': source_group,
-                'changes':      patches,
-            }
-        ],
+        'patches': file_patches,
     }
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

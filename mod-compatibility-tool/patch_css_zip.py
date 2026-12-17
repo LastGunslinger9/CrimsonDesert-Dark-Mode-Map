@@ -111,7 +111,7 @@ def _read_name_table(data: bytes, off: int) -> tuple[dict[int, tuple[int | None,
     return table, end
 
 
-def _find_css_entry_in_pamt(data: bytes) -> tuple[int, int, int, int]:
+def _find_css_entry_in_pamt(data: bytes, filename: str = CSS_FILENAME) -> tuple[int, int, int, int]:
     """Parse PAMT bytes and return (paz_index, offset, comp_size, orig_size) for worldmapview.css."""
     if len(data) < 8:
         raise ValueError('PAMT too short')
@@ -153,7 +153,7 @@ def _find_css_entry_in_pamt(data: bytes) -> tuple[int, int, int, int]:
     exts = [e.decode('utf-8', errors='replace').lower()
             for e in data[off:off + ext_size].split(b'\x00')]
 
-    target_stem, target_ext = os.path.splitext(CSS_FILENAME.lower())
+    target_stem, target_ext = os.path.splitext(filename.lower())
     for i in range(file_count):
         node_ref, paz_offset, comp_size, orig_size, flags = \
             struct.unpack_from('<IIIII', data, entries_off + i * 20)
@@ -164,11 +164,11 @@ def _find_css_entry_in_pamt(data: bytes) -> tuple[int, int, int, int]:
             paz_index = flags & 0xFF
             return paz_index, paz_offset, comp_size, orig_size
 
-    raise FileNotFoundError(f'{CSS_FILENAME} not found in PAMT index')
+    raise FileNotFoundError(f'{filename} not found in PAMT index')
 
 
-def _find_css_in_zip(zf: zipfile.ZipFile) -> tuple[str, str, int, int, int, int]:
-    """Scan PAMT files in zip for worldmapview.css.
+def _find_css_in_zip(zf: zipfile.ZipFile, filename: str = CSS_FILENAME) -> tuple[str, str, int, int, int, int]:
+    """Scan PAMT files in zip for `filename`.
     Returns (pamt_key, paz_key, paz_index, offset, comp_size, orig_size)."""
     namelist = zf.namelist()
     for name in namelist:
@@ -177,39 +177,39 @@ def _find_css_in_zip(zf: zipfile.ZipFile) -> tuple[str, str, int, int, int, int]
         pamt_dir = name.rsplit('/', 1)[0] + '/'
         try:
             paz_index, css_offset, comp_size, orig_size = \
-                _find_css_entry_in_pamt(zf.read(name))
+                _find_css_entry_in_pamt(zf.read(name), filename)
             paz_key = pamt_dir + f'{paz_index}.paz'
             if paz_key in namelist:
                 return name, paz_key, paz_index, css_offset, comp_size, orig_size
         except Exception:
             continue
-    raise FileNotFoundError(f'{CSS_FILENAME} not found in any .pamt inside zip')
+    raise FileNotFoundError(f'{filename} not found in any .pamt inside zip')
 
 
-def extract_css_from_bytes(paz_bytes: bytes, offset: int, comp_size: int, orig_size: int) -> bytes:
+def extract_css_from_bytes(paz_bytes: bytes, offset: int, comp_size: int, orig_size: int, filename: str = CSS_FILENAME) -> bytes:
     """Decrypt and decompress CSS from in-memory PAZ bytes."""
     raw = paz_bytes[offset:offset + comp_size]
-    return lz4.block.decompress(_chacha20_crypt(raw, CSS_FILENAME), uncompressed_size=orig_size)
+    return lz4.block.decompress(_chacha20_crypt(raw, filename), uncompressed_size=orig_size)
 
 
-def patch_paz_bytes(paz_bytes: bytes, offset: int, comp_size: int, compressed: bytes) -> bytes:
+def patch_paz_bytes(paz_bytes: bytes, offset: int, comp_size: int, compressed: bytes, filename: str = CSS_FILENAME) -> bytes:
     """Encrypt and splice compressed CSS payload back into PAZ bytes."""
     if len(compressed) != comp_size:
         raise ValueError(f'payload is {len(compressed)} bytes, expected {comp_size}')
-    payload = _chacha20_crypt(compressed, CSS_FILENAME)
+    payload = _chacha20_crypt(compressed, filename)
     ba = bytearray(paz_bytes)
     ba[offset:offset + comp_size] = payload
     return bytes(ba)
 
 
-def rewrite_zip_entry(zip_path: Path, entry_name: str, new_data: bytes,
-                      rename_prefix: tuple[str, str] | None = None) -> None:
-    """Rebuild zip with patched entry, optionally renaming an internal folder prefix."""
+def rewrite_zip_entries(zip_path: Path, new_entries: dict[str, bytes],
+                        rename_prefix: tuple[str, str] | None = None) -> None:
+    """Rebuild zip with patched entries, optionally renaming an internal folder prefix."""
     buf = io.BytesIO()
     with zipfile.ZipFile(zip_path, 'r') as zin:
         with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_STORED) as zout:
             for item in zin.infolist():
-                data = new_data if item.filename == entry_name else zin.read(item.filename)
+                data = new_entries[item.filename] if item.filename in new_entries else zin.read(item.filename)
                 if rename_prefix:
                     old, new = rename_prefix
                     if item.filename.startswith(old):
@@ -443,74 +443,83 @@ if __name__ == '__main__':
         print(f'ERROR: Not a valid zip file: {zip_path}')
         sys.exit(1)
 
-    # ── Locate CSS inside zip ─────────────────────────────────────────
-    try:
-        with zipfile.ZipFile(zip_path, 'r') as zf:
-            pamt_key, paz_key, _, css_offset, comp_size, orig_size = \
-                _find_css_in_zip(zf)
-            paz_bytes = zf.read(paz_key)
-    except Exception as e:
-        print(f'ERROR: Could not locate {CSS_FILENAME} in zip ({e}).')
-        sys.exit(1)
+    colors = json.loads((HERE / 'colors.json').read_text(encoding='utf-8'))
+    by_file = {CSS_FILENAME: []}
+    for entry in colors:
+        by_file.setdefault(entry.get('file', CSS_FILENAME), []).append(entry)
+
+    # ── Locate each stylesheet inside the zip ─────────────────────────
+    # worldmapview.css is required; other sheets (gamecommon.css = mountains) are
+    # patched only if the target mod ships them.
+    located = {}
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        for filename in by_file:
+            try:
+                located[filename] = _find_css_in_zip(zf, filename)
+            except Exception as e:
+                if filename == CSS_FILENAME:
+                    print(f'ERROR: Could not locate {CSS_FILENAME} in zip ({e}).')
+                    sys.exit(1)
+                print(f'  NOTE: {filename} is not in this mod, so its colours are skipped '
+                      f'(map mountains are styled from gamecommon.css).')
+        paz_cache = {loc[1]: zf.read(loc[1]) for loc in located.values()}
 
     # detect top-level folder prefix (skip if numeric like 0036)
-    parts = pamt_key.split('/')
+    parts = located[CSS_FILENAME][0].split('/')
     raw_prefix = (parts[0] + '/') if len(parts) > 2 else ''
     prefix = '' if (raw_prefix and parts[0].isdigit()) else raw_prefix
 
-    # ── Extract and validate CSS ──────────────────────────────────────
-    try:
-        css_bytes = extract_css_from_bytes(paz_bytes, css_offset, comp_size, orig_size)
-        css_bytes.decode('utf-8')
-        if b'worldmapview' not in css_bytes and b'material-param' not in css_bytes:
-            raise ValueError('CSS markers not found in decompressed data')
-    except Exception as e:
-        print(f'ERROR: Failed to read {CSS_FILENAME} from zip ({e}).')
-        sys.exit(1)
-
-    text = css_bytes.decode('utf-8')
-
-    # ── Patch colors ──────────────────────────────────────────────────
     print('Applying dark mode...')
-    colors = json.loads((HERE / 'colors.json').read_text(encoding='utf-8'))
-
-    # Hardcoded: sea background normalization
-    sea_vanilla = 'background-color: #FFF;}'
-    sea_marker  = 'background-color: #FFFFFF;}'
-    if sea_vanilla in text:
-        text = text.replace(sea_vanilla, sea_marker, 1)
-    elif sea_marker in text:
-        print('  NOTE: sea marker already set to #FFFFFF')
-    else:
-        print('  WARNING: sea background marker not found')
-
     total = 0
-    for entry in colors:
-        preset = entry.get('preset')
-        if preset:
-            text, n = apply_color_scoped(text, preset, entry['vanilla'], entry['mod'])
-        else:
-            text, n = apply_color(text, entry['vanilla'], entry['mod'])
-        total += n
+    for filename, (pamt_key, paz_key, _, css_offset, comp_size, orig_size) in located.items():
+        # ── Extract and validate CSS ──────────────────────────────────
+        try:
+            css_bytes = extract_css_from_bytes(paz_cache[paz_key], css_offset, comp_size, orig_size, filename)
+            css_bytes.decode('utf-8')
+            if b'worldmapview' not in css_bytes and b'material-param' not in css_bytes:
+                raise ValueError('CSS markers not found in decompressed data')
+        except Exception as e:
+            print(f'ERROR: Failed to read {filename} from zip ({e}).')
+            sys.exit(1)
+        text = css_bytes.decode('utf-8')
 
-    # ── Compress and write back into zip ──────────────────────────────
-    encoded  = text.encode('utf-8')
-    adjusted = fit_to_orig_size(encoded, orig_size)
-    try:
-        payload = match_comp_size(adjusted, comp_size)
-    except Exception as e:
-        print(f'ERROR: Compression tuning failed ({e}).')
-        sys.exit(1)
+        # ── Patch colors ──────────────────────────────────────────────
+        if filename == CSS_FILENAME:                       # hardcoded: sea background normalization
+            sea_vanilla = 'background-color: #FFF;}'
+            sea_marker  = 'background-color: #FFFFFF;}'
+            if sea_vanilla in text:
+                text = text.replace(sea_vanilla, sea_marker, 1)
+            elif sea_marker in text:
+                print('  NOTE: sea marker already set to #FFFFFF')
+            else:
+                print('  WARNING: sea background marker not found')
+        n_file = 0
+        for entry in by_file[filename]:
+            preset = entry.get('preset')
+            if preset:
+                text, n = apply_color_scoped(text, preset, entry['vanilla'], entry['mod'])
+            else:
+                text, n = apply_color(text, entry['vanilla'], entry['mod'])
+            n_file += n
+        total += n_file
+        print(f'  {filename}: {n_file} color replacements')
 
-    new_paz = patch_paz_bytes(paz_bytes, css_offset, comp_size, payload)
+        # ── Compress and splice back into the archive bytes ───────────
+        adjusted = fit_to_orig_size(text.encode('utf-8'), orig_size)
+        try:
+            payload = match_comp_size(adjusted, comp_size)
+        except Exception as e:
+            print(f'ERROR: Compression tuning failed for {filename} ({e}).')
+            sys.exit(1)
+        paz_cache[paz_key] = patch_paz_bytes(paz_cache[paz_key], css_offset, comp_size, payload, filename)
 
     try:
         if prefix:
             new_prefix = 'DarkMode_' + prefix
-            rewrite_zip_entry(zip_path, paz_key, new_paz, rename_prefix=(prefix, new_prefix))
+            rewrite_zip_entries(zip_path, paz_cache, rename_prefix=(prefix, new_prefix))
             print(f'Internal folder: {new_prefix.rstrip("/")}')
         else:
-            rewrite_zip_entry(zip_path, paz_key, new_paz)
+            rewrite_zip_entries(zip_path, paz_cache)
     except Exception as e:
         print(f'ERROR: Failed to write zip ({e}).')
         sys.exit(1)

@@ -4,6 +4,10 @@ Dark Mode Map: Standalone patcher
 Usage:
     python patch.py <game_dir>            # install dark mode
     python patch.py <game_dir> --restore  # restore vanilla
+
+Patches worldmapview.css, plus any other stylesheet named by a colors.json entry's
+"file" field (map mountains are styled from gamecommon.css). Each file gets its own
+vanilla backup in backup/.
 """
 import ctypes, json, os, re, struct, sys
 import lz4.block
@@ -78,8 +82,8 @@ class _FILETIME(ctypes.Structure):
     _fields_ = [('lo', ctypes.c_uint32), ('hi', ctypes.c_uint32)]
 
 
-def _search_pamt(pamt_path: Path) -> tuple[Path, int, int, int] | None:
-    """Search one PAMT file for worldmapview.css. Returns (paz_path, offset, comp_size, orig_size) or None."""
+def _search_pamt(pamt_path: Path, filename: str = CSS_FILENAME) -> tuple[Path, int, int, int] | None:
+    """Search one PAMT file for `filename`. Returns (paz_path, offset, comp_size, orig_size) or None."""
     try:
         data = pamt_path.read_bytes()
     except OSError:
@@ -92,23 +96,23 @@ def _search_pamt(pamt_path: Path) -> tuple[Path, int, int, int] | None:
         stem_num = 0
 
     try:
-        return _parse_pamt_for_css(data, paz_dir, stem_num)
+        return _parse_pamt_for_css(data, paz_dir, stem_num, filename)
     except Exception:
         return None
 
 
-def _find_css_entry(game_dir: Path) -> tuple[Path, int, int, int]:
-    """Scan all PAMT files in game_dir and return (paz_path, offset, comp_size, orig_size) for worldmapview.css."""
+def _find_css_entry(game_dir: Path, filename: str = CSS_FILENAME) -> tuple[Path, int, int, int]:
+    """Scan all PAMT files in game_dir and return (paz_path, offset, comp_size, orig_size) for `filename`."""
     pamt_files = sorted(game_dir.glob('*/0.pamt'))
     if not pamt_files:
         raise FileNotFoundError(f'No PAMT files found under {game_dir}')
 
     for pamt_path in pamt_files:
-        result = _search_pamt(pamt_path)
+        result = _search_pamt(pamt_path, filename)
         if result is not None:
             return result
 
-    raise FileNotFoundError(f'{CSS_FILENAME} not found in any PAMT under {game_dir}')
+    raise FileNotFoundError(f'{filename} not found in any PAMT under {game_dir}')
 
 
 def _read_varint(data: bytes, off: int) -> tuple[int, int]:
@@ -143,7 +147,7 @@ def _read_name_table(data: bytes, off: int) -> tuple[dict[int, tuple[int | None,
     return table, end
 
 
-def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int) -> tuple[Path, int, int, int] | None:
+def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int, filename: str = CSS_FILENAME) -> tuple[Path, int, int, int] | None:
     """Parse PAMT bytes and return CSS entry, or None if not found."""
     if len(data) < 8:
         return None
@@ -186,7 +190,7 @@ def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int) -> tuple[Path,
     exts = [e.decode('utf-8', errors='replace').lower()
             for e in data[off:off + ext_size].split(b'\x00')]
 
-    target_stem, target_ext = os.path.splitext(CSS_FILENAME.lower())
+    target_stem, target_ext = os.path.splitext(filename.lower())
     for i in range(file_count):
         node_ref, paz_offset, comp_size, orig_size, flags = \
             struct.unpack_from('<IIIII', data, entries_off + i * 20)
@@ -202,12 +206,12 @@ def _parse_pamt_for_css(data: bytes, paz_dir: str, stem_num: int) -> tuple[Path,
     return None
 
 
-def extract_vanilla(paz_path: Path, offset: int, comp_size: int, orig_size: int) -> bytes:
+def extract_vanilla(paz_path: Path, offset: int, comp_size: int, orig_size: int, filename: str = CSS_FILENAME) -> bytes:
     """Read, decrypt, and decompress CSS from PAZ."""
     with open(paz_path, 'rb') as f:
         f.seek(offset)
         raw = f.read(comp_size)
-    return lz4.block.decompress(_chacha20_crypt(raw, CSS_FILENAME), uncompressed_size=orig_size)
+    return lz4.block.decompress(_chacha20_crypt(raw, filename), uncompressed_size=orig_size)
 
 
 def _save_timestamps(path: Path):
@@ -229,11 +233,11 @@ def _save_timestamps(path: Path):
     return restore
 
 
-def write_paz(paz_path: Path, offset: int, comp_size: int, compressed: bytes) -> None:
+def write_paz(paz_path: Path, offset: int, comp_size: int, compressed: bytes, filename: str = CSS_FILENAME) -> None:
     """Encrypt-then-write compressed payload to PAZ at offset, preserving NTFS timestamps."""
     if len(compressed) != comp_size:
         raise ValueError(f'payload is {len(compressed)} bytes, expected {comp_size}')
-    payload = _chacha20_crypt(compressed, CSS_FILENAME)
+    payload = _chacha20_crypt(compressed, filename)
     restore_ts = _save_timestamps(paz_path)
     with open(paz_path, 'r+b') as f:
         f.seek(offset)
@@ -452,6 +456,90 @@ def match_comp_size(plaintext_bytes: bytes, target: int) -> bytes:
         f'(range [{c_lo}, {best_c_hi}], {total} tuning positions). Internal error.')
 
 
+SEA_VANILLA = 'background-color: #FFF;}'
+SEA_MARKER = 'background-color: #FFFFFF;}'
+
+
+def _is_vanilla(filename: str, live: bytes, entries: list[dict]) -> bool:
+    """True if the live game file is unmodded (e.g. right after a game update)."""
+    if filename == CSS_FILENAME:
+        return SEA_VANILLA.encode() in live           # install rewrites this marker
+    return bool(entries) and all(e['vanilla'].encode() in live for e in entries)
+
+
+def process_file(game_dir: Path, filename: str, entries: list[dict], restore_mode: bool) -> int:
+    """Install (or restore) one stylesheet. Returns colour replacements made; exits on fatal errors."""
+    try:
+        paz_path, offset, comp_size, orig_size = _find_css_entry(game_dir, filename)
+    except Exception as e:
+        print(f'ERROR: Could not locate {filename} in PAMT index ({e}).')
+        sys.exit(1)
+
+    try:
+        live = extract_vanilla(paz_path, offset, comp_size, orig_size, filename)
+        live.decode('utf-8')
+        if b'material-param' not in live and b'worldmapview' not in live:
+            raise ValueError('CSS markers not found in decompressed data')
+    except Exception as e:
+        print(f'ERROR: Failed to read {filename} from PAZ ({e}).')
+        print('Restore original game files via Steam (right-click game → Properties → Local Files → Verify), then run again.')
+        sys.exit(1)
+
+    backup_dir = HERE / 'backup'
+    backup_dir.mkdir(exist_ok=True)
+    backup_file = backup_dir / filename
+    if not backup_file.exists():
+        if restore_mode:
+            if filename == CSS_FILENAME:
+                print('ERROR: No backup found. Run install first.')
+                sys.exit(1)
+            return 0                                   # never patched: nothing to restore
+        backup_file.write_bytes(live)
+        print(f'Backed up vanilla {filename}.')
+    elif not restore_mode and _is_vanilla(filename, live, entries):
+        backup_file.write_bytes(live)
+        print(f'Vanilla {filename} detected in game files. Backup refreshed.')
+
+    source = backup_file.read_bytes()
+    try:
+        source.decode('utf-8')
+        if b'material-param' not in source and b'worldmapview' not in source:
+            raise ValueError('CSS markers missing')
+    except Exception as e:
+        print(f'ERROR: Backup file appears corrupt ({e}). Delete backup/{filename} and re-run install.')
+        sys.exit(1)
+
+    total = 0
+    if restore_mode:
+        out = source
+    else:
+        text = source.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+        if filename == CSS_FILENAME:                   # hardcoded: sea background marker
+            if SEA_VANILLA in text:
+                text = text.replace(SEA_VANILLA, SEA_MARKER, 1)
+            elif SEA_MARKER in text:
+                print('  NOTE: sea marker already set to #FFFFFF')
+            else:
+                print('  WARNING: sea background marker not found')
+        for entry in entries:
+            preset = entry.get('preset')
+            if preset:
+                text, n = apply_color_scoped(text, preset, entry['vanilla'], entry['mod'])
+            else:
+                text, n = apply_color(text, entry['vanilla'], entry['mod'])
+            total += n
+        out = text.encode('utf-8')
+
+    adjusted = fit_to_orig_size(out, orig_size)
+    payload = match_comp_size(adjusted, comp_size)
+    try:
+        write_paz(paz_path, offset, comp_size, payload, filename)
+    except Exception as e:
+        print(f'ERROR: Failed to write {filename} to PAZ ({e}).')
+        sys.exit(1)
+    return total
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         print('Usage: patch.py <game_dir> [--restore]')
@@ -460,95 +548,20 @@ if __name__ == '__main__':
     game_dir = Path(sys.argv[1])
     restore_mode = '--restore' in sys.argv
 
-    # ── Locate CSS entry via PAMT index ───────────────────────────────
-    try:
-        paz_path, offset, comp_size, orig_size = _find_css_entry(game_dir)
-    except Exception as e:
-        print(f'ERROR: Could not locate {CSS_FILENAME} in PAMT index ({e}).')
-        sys.exit(1)
-
-    # ── Validate entry looks like CSS ─────────────────────────────────
-    try:
-        vanilla_bytes = extract_vanilla(paz_path, offset, comp_size, orig_size)
-        vanilla_bytes.decode('utf-8')
-        if b'worldmapview' not in vanilla_bytes and b'material-param' not in vanilla_bytes:
-            raise ValueError('CSS markers not found in decompressed data')
-    except Exception as e:
-        print(f'ERROR: Failed to read {CSS_FILENAME} from PAZ ({e}).')
-        print('Restore original game files via Steam (right-click game → Properties → Local Files → Verify), then run again.')
-        sys.exit(1)
-
-    # ── Auto-backup vanilla CSS ───────────────────────────────────────
-    backup_dir = HERE / 'backup'
-    backup_file = backup_dir / 'worldmapview.css'
-    backup_dir.mkdir(exist_ok=True)
-    if not backup_file.exists():
-        backup_file.write_bytes(vanilla_bytes)
-        print('Backed up vanilla CSS.')
-    elif not restore_mode:
-        # If the live bytes contain the hardcoded vanilla marker the CSS is unmodded
-        # (e.g. after a game update). Refresh the backup automatically.
-        if b'background-color: #FFF;}' in vanilla_bytes:
-            backup_file.write_bytes(vanilla_bytes)
-            print('Vanilla CSS detected in game files. Backup refreshed.')
-
-    # ── Restore mode ─────────────────────────────────────────────────
-    if restore_mode:
-        print('Restoring vanilla CSS...')
-        if not backup_file.exists():
-            print('ERROR: No backup found. Run install first.')
-            sys.exit(1)
-        source = backup_file.read_bytes()
-        try:
-            source.decode('utf-8')
-            if b'worldmapview' not in source and b'material-param' not in source:
-                raise ValueError('CSS markers missing')
-        except Exception as e:
-            print(f'ERROR: Backup file appears corrupt ({e}). Delete backup/worldmapview.css and re-run install.')
-            sys.exit(1)
-        adjusted = fit_to_orig_size(source, orig_size)
-        payload = match_comp_size(adjusted, comp_size)
-        try:
-            write_paz(paz_path, offset, comp_size, payload)
-        except Exception as e:
-            print(f'ERROR: Failed to write to PAZ ({e}).')
-            sys.exit(1)
-        print('Done. Vanilla restored.')
-        sys.exit(0)
-
-    # ── Patch mode ────────────────────────────────────────────────────
-    print('Applying dark mode...')
-    text = backup_file.read_bytes().decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
-
     colors = json.loads((HERE / 'colors.json').read_text(encoding='utf-8'))
-
-    # Hardcoded: sea background
-    sea_vanilla = 'background-color: #FFF;}'
-    sea_marker = 'background-color: #FFFFFF;}'
-    if sea_vanilla in text:
-        text = text.replace(sea_vanilla, sea_marker, 1)
-    elif sea_marker in text:
-        print('  NOTE: sea marker already set to #FFFFFF')
-    else:
-        print('  WARNING: sea background marker not found')
-
-    # User-editable colors
-    total = 0
+    by_file = {CSS_FILENAME: []}
     for entry in colors:
-        preset = entry.get('preset')
-        if preset:
-            text, n = apply_color_scoped(text, preset, entry['vanilla'], entry['mod'])
-        else:
-            text, n = apply_color(text, entry['vanilla'], entry['mod'])
+        by_file.setdefault(entry.get('file', CSS_FILENAME), []).append(entry)
+    # also restore stylesheets patched by an earlier install even if colors.json no longer names them
+    if restore_mode:
+        for b in (HERE / 'backup').glob('*.css') if (HERE / 'backup').exists() else []:
+            by_file.setdefault(b.name, [])
+
+    print('Restoring vanilla CSS...' if restore_mode else 'Applying dark mode...')
+    total = 0
+    for filename, entries in by_file.items():
+        n = process_file(game_dir, filename, entries, restore_mode)
         total += n
-
-    encoded = text.encode('utf-8')
-    adjusted = fit_to_orig_size(encoded, orig_size)
-    payload = match_comp_size(adjusted, comp_size)
-    try:
-        write_paz(paz_path, offset, comp_size, payload)
-    except Exception as e:
-        print(f'ERROR: Failed to write to PAZ ({e}).')
-        sys.exit(1)
-    print(f'Done. Dark mode applied ({total} color replacements).')
-
+        if not restore_mode:
+            print(f'  {filename}: {n} color replacements')
+    print('Done. Vanilla restored.' if restore_mode else f'Done. Dark mode applied ({total} color replacements).')
